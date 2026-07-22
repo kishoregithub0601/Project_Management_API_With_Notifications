@@ -11,6 +11,8 @@ from app.schemas import (
 )
 from app.dependencies import get_current_user
 from app.utils.role_checker import RoleChecker
+from app.utils.activity_logger import log_activity
+from app.utils.notification_helper import create_notification
 
 router = APIRouter(
     prefix="/projects",
@@ -68,6 +70,23 @@ def add_member(
     db.add(project_member)
     db.commit()
     db.refresh(project_member)
+    # Activity Log
+    log_activity(
+        db=db,
+        user_id=current_user.id,
+        action="MEMBER_ADDED",
+        entity_type="Project",
+        entity_id=project_member.project_id,
+        description=f"User {project_member.user_id} added to project"
+    )
+
+# Notification
+    create_notification(
+        db=db,
+        user_id=project_member.user_id,
+        title="Added to Project",
+        message=f"You have been added to project ID {project_member.project_id}."
+    )
 
     return project_member
 @router.get(

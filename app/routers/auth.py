@@ -11,6 +11,7 @@ from app.utils.security import (
     create_access_token
 )
 from app.dependencies import get_current_user
+from app.utils.activity_logger import log_activity
 
 router = APIRouter(
     prefix="/auth",
@@ -83,10 +84,34 @@ def login(
             "role": user.role
         }
     )
-
+    log_activity(
+        db=db,
+        user_id=user.id,
+        action="USER_LOGIN",
+        entity_type="User",
+        entity_id=user.id,
+        description=f"User '{user.full_name}' logged in"
+    )
     return {
         "access_token": access_token,
         "token_type": "bearer"
+    }
+@router.post("/logout")
+def logout(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    log_activity(
+        db=db,
+        user_id=current_user.id,
+        action="USER_LOGOUT",
+        entity_type="User",
+        entity_id=current_user.id,
+        description=f"User '{current_user.full_name}' logged out"
+    )
+
+    return {
+        "message": "Logged out successfully"
     }
 @router.get(
     "/me",

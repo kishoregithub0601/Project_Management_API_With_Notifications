@@ -1,5 +1,5 @@
 from sqlalchemy.orm import relationship
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey,Date
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey,Date, Boolean
 from datetime import datetime
 from .database import Base
 
@@ -14,6 +14,8 @@ class User(Base):
     projects_created = relationship("Project", back_populates="creator")
     project_memberships = relationship("ProjectMember", back_populates="user")
     assigned_tasks = relationship("Task", back_populates="assigned_user")
+    activities = relationship("ActivityLog", back_populates="user")
+    notifications = relationship("Notification", back_populates="user")
 
 class Project(Base):
     __tablename__ = "projects"
@@ -47,3 +49,41 @@ class Task(Base):
     project_id = Column(Integer, ForeignKey("projects.id"))
     assigned_user = relationship("User", back_populates="assigned_tasks")
     project = relationship("Project", back_populates="tasks")
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    action = Column(String, nullable=False)
+    entity_type = Column(String, nullable=False)
+    entity_id = Column(Integer, nullable=False)
+    description = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", back_populates="activities")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    title = Column(String, nullable=False)
+    message = Column(Text, nullable=False)
+    is_read = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", back_populates="notifications")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    entity_type = Column(String, nullable=False)
+    entity_id = Column(Integer, nullable=False)
+    field_name = Column(String, nullable=False)
+    old_value = Column(Text)
+    new_value = Column(Text)
+    changed_by = Column(Integer, ForeignKey("users.id"))
+    changed_at = Column(DateTime, default=datetime.utcnow)

@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -13,6 +13,9 @@ from app.schemas import (
 )
 from app.dependencies import get_current_user
 from app.utils.role_checker import RoleChecker
+from app.utils.notification_helper import create_notification
+from app.utils.activity_logger import log_activity
+from app.utils.audit_logger import log_audit
 
 router = APIRouter(
     prefix="/tasks",
@@ -27,6 +30,7 @@ admin_manager = RoleChecker(["Admin", "Manager"])
 )
 def create_task(
     task: TaskCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(admin_manager)
 ):
@@ -74,6 +78,22 @@ def create_task(
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
+    log_activity(
+        db=db,
+        user_id=current_user.id,
+        action="TASK_CREATED",
+        entity_type="Task",
+        entity_id=new_task.id,
+        description=f"Task '{new_task.title}' created"
+    )
+
+    background_tasks.add_task(
+        create_notification,
+        db,
+        new_task.assigned_to,
+        "New Task Assigned",
+        f"You have been assigned the task '{new_task.title}'."
+)
 
     return new_task
 @router.get(
@@ -125,7 +145,7 @@ def update_task(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found"
         )
-
+    old_assigned_to = existing_task.assigned_to
     if task.assigned_to is not None:
         user = db.query(User).filter(
             User.id == task.assigned_to
@@ -161,13 +181,87 @@ def update_task(
 
     if task.priority is not None:
         existing_task.priority = task.priority
+    old_due_date = existing_task.due_date
 
     if task.due_date is not None:
         existing_task.due_date = task.due_date
 
     db.commit()
     db.refresh(existing_task)
+    # Task Reassigned
+    if old_assigned_to != existing_task.assigned_to:
 
+        log_activity(
+            db=db,
+            user_id=current_user.id,
+            action="TASK_REASSIGNED",
+            entity_type="Task",
+            entity_id=existing_task.id,
+            description=f"Task '{existing_task.title}' reassigned"
+        )
+
+        log_audit(
+            db=db,
+            entity_type="Task",
+            entity_id=existing_task.id,
+            field_name="assigned_to",
+            old_value=old_assigned_to,
+            new_value=existing_task.assigned_to,
+            changed_by=current_user.id
+        )
+
+        create_notification(
+            db=db,
+            user_id=existing_task.assigned_to,
+            title="Task Reassigned",
+            message=f"You have been assigned task '{existing_task.title}'."
+        )
+    # Task Deadline Updated
+    if old_due_date != existing_task.due_date:
+
+        log_activity(
+            db=db,
+            user_id=current_user.id,
+            action="TASK_DEADLINE_UPDATED",
+            entity_type="Task",
+            entity_id=existing_task.id,
+            description=f"Deadline updated for task '{existing_task.title}'"
+        )
+
+        log_audit(
+            db=db,
+            entity_type="Task",
+            entity_id=existing_task.id,
+            field_name="due_date",
+            old_value=old_due_date,
+            new_value=existing_task.due_date,
+            changed_by=current_user.id
+        )
+
+        create_notification(
+            db=db,
+            user_id=existing_task.assigned_to,
+            title="Task Deadline Updated",
+            message=f"Deadline for task '{existing_task.title}' has been updated."
+        )
+        # Task Completed
+    if existing_task.status.lower() == "completed":
+
+        log_activity(
+            db=db,
+            user_id=current_user.id,
+            action="TASK_COMPLETED",
+            entity_type="Task",
+            entity_id=existing_task.id,
+            description=f"Task '{existing_task.title}' marked as completed"
+        )
+
+        create_notification(
+            db=db,
+            user_id=existing_task.assigned_to,
+            title="Task Completed",
+            message=f"Task '{existing_task.title}' has been marked as completed."
+        )
     return existing_task
 @router.delete(
     "/{task_id}",
@@ -221,10 +315,18 @@ def update_task_status(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can update only your assigned tasks"
             )
-
+    old_status = task.status
     task.status = task_status.status
 
     db.commit()
     db.refresh(task)
-
+    log_audit(
+        db=db,
+        entity_type="Task",
+        entity_id=task.id,
+        field_name="status",
+        old_value=old_status,
+        new_value=task.status,
+        changed_by=current_user.id
+)
     return task

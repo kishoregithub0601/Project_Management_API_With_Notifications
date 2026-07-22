@@ -104,3 +104,53 @@ class TaskResponse(BaseModel):
 
 class TaskStatusUpdate(BaseModel):
     status: str
+
+# -------------------------
+# Notification Schemas
+# -------------------------
+
+class NotificationResponse(BaseModel):
+    id: int
+    user_id: int
+    title: str
+    message: str
+    is_read: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# -------------------------
+# Activity Log Schemas
+# -------------------------
+
+class ActivityLogResponse(BaseModel):
+    id: int
+    user_id: int
+    action: str
+    entity_type: str
+    entity_id: int
+    description: Optional[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# -------------------------
+# Audit Log Schemas
+# -------------------------
+
+class AuditLogResponse(BaseModel):
+    id: int
+    entity_type: str
+    entity_id: int
+    field_name: str
+    old_value: Optional[str]
+    new_value: Optional[str]
+    changed_by: int
+    changed_at: datetime
+
+    class Config:
+        from_attributes = True
